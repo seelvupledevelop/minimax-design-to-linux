@@ -296,9 +296,13 @@ What needs more than a running app:
   fallback (`design.minimax.io`) still works, since the app falls back to a
   manual-download prompt.
 - **Deep links** (`minimax-hub://`) work on the .deb out of the box (the
-  desktop entry registers the scheme handler). The AppImage registers
-  nothing itself — run once:
-  `xdg-mime default minimax-design.desktop x-scheme-handler/minimax-hub`.
+  desktop entry registers the scheme handler). The AppImage and unpacked
+  builds register nothing themselves — without the handler the browser
+  cannot hand sign-in back to the app (Chrome shows "No Apps available",
+  and the app logs `setAsDefaultProtocolClient returned false`). Run
+  once: `bash scripts/install-deep-link.sh` (writes
+  `~/.local/share/applications/minimax-design.desktop` and sets it as the
+  default `x-scheme-handler/minimax-hub` handler), then restart the app.
 - **Sidecar versions drift**: `opencode`, `ripgrep` and `ffmpeg` are fetched
   live from their upstream linux builds at build time (not pinned to the
   DMG's exact Mach-O versions). If the gateway/agent changes its API
