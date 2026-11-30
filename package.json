@@ -8,6 +8,7 @@
     "natives": "bash scripts/install-native-modules.sh",
     "helpers": "bash scripts/install-sidecars.sh",
     "smoke": "bash scripts/smoke-test.sh",
+    "mcp:smoke": "node scripts/mcp-smoke-test.js",
     "package": "electron-builder --x64"
   },
   "devDependencies": {

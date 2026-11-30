@@ -92,6 +92,63 @@ build scripts (and checked by `scripts/smoke-test.sh`, so they cannot regress):
    `@napi-rs/canvas`, `@node-rs/xxhash`) in a scratch directory and copies only
    those package dirs in, leaving the runtime modules untouched.
 
+## MCP integration (nothing to patch — the app ships it)
+
+The app already bundles an MCP server. Any MCP client — Freebuff, Claude
+Desktop, Cline, Codex — can drive the running app through it. This port adds
+no code for that; `scripts/minimax-design-mcp.sh` only locates the bundled
+server and points it at the app's gateway.
+
+```bash
+scripts/minimax-design-mcp.sh --where   # show resolved app, server, gateway
+scripts/minimax-design-mcp.sh           # stdio MCP server (for a client)
+```
+
+Client config (the app must be running):
+
+```json
+{ "mcpServers": { "minimax-design": {
+  "command": "/absolute/path/to/minimax-design-to-linux/scripts/minimax-design-mcp.sh"
+} } }
+```
+
+Or point at the server directly, skipping this repo:
+
+```json
+{ "mcpServers": { "minimax-design": {
+  "command": "node",
+  "args": ["/opt/MiniMax Design/resources/mcp-tools/dist/main.js"],
+  "env": { "GATEWAY_URL": "http://127.0.0.1:8001" }
+} } }
+```
+
+Requirements: **Node.js >= 20** on `PATH` (the app bundles its own runtime for
+itself, but this server process uses system Node), and the app running so the
+gateway answers on `127.0.0.1:8001`.
+
+### Verified tool surface
+
+Checked end-to-end against the 4.0.18 build — `npm run mcp:smoke` repeats it:
+
+| Check | Result |
+|---|---|
+| `initialize` handshake | `hub 1.0.0`, protocol `2024-11-05`, `tools` capability |
+| `tools/list` | **57 tools** (`canvas_*`, `plan_*`, `generate_*`, `ffmpeg`, `merge_videos`, `asset_center_*`, `browser`, `web_media`, …) |
+| Read tools | `list_capabilities` → 4 modalities; `asset_center_search`, `memory` (list) work |
+| Write round-trip | `plan_write` created `.hilo/plan/<id>.json` in a project root and `plan_get_stage_status` read it back at revision 1 |
+
+What needs more than a running app:
+
+- **`canvas_*` and some project tools** need a **project open in the app** — the
+  app-level gateway answers `403 CANVAS_V3_WORKSPACE_REQUIRED` otherwise. Open
+  a project, then restart the MCP client.
+- **Point `projectRoot` explicitly** for `plan_*` / `memory` tools. Inside the
+  app's own session the runtime injects it; from an external client it is not
+  set, so pass the absolute project path.
+- **Model and capability queries** (`get_model_concurrency`,
+  `capability_search`) need a MiniMax sign-in / agent session; they return
+  `401 authentication_error` and `CAPABILITY_SESSION_REQUIRED` on a fresh app.
+
 ## Caveats (vs upstream mac/win builds)
 
 - **Auto-update is macOS/Windows-only.** MiniMax ships an in-app updater
@@ -121,6 +178,7 @@ npm run natives            # linux-x64 native modules against the bundled Electr
 npm run helpers            # opencode + ripgrep + ffmpeg linux sidecars
 npm run smoke
 npm run package            # -> packages/*.deb, packages/*.AppImage
+npm run mcp:smoke          # verify the bundled MCP server (app must be running)
 ```
 
 Or all-in-one: `bash build.sh 4.0.18`
