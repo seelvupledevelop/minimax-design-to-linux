@@ -33,6 +33,27 @@ try {
 } catch (e) { console.error("SMOKE FAIL:", e.message); process.exit(1); }
 '
 
+echo "== Gateway module graph check =="
+# The gateway is ESM and imports ws/undici; npm run in its dir with no declared
+# deps prunes them, which crashed the sidecar at boot. Verify every runtime
+# module the entry point needs is still on disk.
+for dep in ws undici semver detect-libc better-sqlite3 sharp @napi-rs/canvas @node-rs/xxhash; do
+  [ -e "$ROOT/resources-extra/gateway/node_modules/$dep" ] || {
+    echo "SMOKE FAIL: gateway runtime module missing: $dep"; exit 1;
+  }
+done
+(cd "$ROOT/resources-extra/gateway" && node --input-type=module -e "import('ws'); import('undici');")
+echo "SMOKE OK: gateway runtime modules present and importable"
+
+echo "== VeloPack updater disabled on Linux check =="
+# VeloPack only supports AppImage installs on Linux; the deb must not try to
+# load it ("not properly installed" log noise). isVelopackUpdaterRuntime must
+# return false for linux so the updater falls back to the inert transport.
+grep -q 'if(process.platform===`linux`)return!1' "$ROOT/app/out/main/index.js" || {
+  echo "SMOKE FAIL: velopack linux patch missing from app/out/main/index.js"; exit 1;
+}
+echo "SMOKE OK: velopack disabled on linux (inert updater transport)"
+
 echo "== Sidecar check =="
 [ -x "$ROOT/resources-extra/opencode/opencode" ] && "$ROOT/resources-extra/opencode/opencode" --version >/dev/null 2>&1 || "$ROOT/resources-extra/opencode/opencode" --help >/dev/null 2>&1
 [ -x "$ROOT/resources-extra/opencode/rg" ] && "$ROOT/resources-extra/opencode/rg" --version >/dev/null 2>&1

@@ -36,7 +36,7 @@ Releases are built by GitHub Actions (`.github/workflows/auto-build-upstream.yml
 
 | Release | Status |
 |---|---|
-| **linux-v4.0.18** | ✅ Built locally from the official 4.0.18 DMG (Electron 45.2.1): deb installs, menu entry works, native modules + sidecars verified |
+| **linux-v4.0.18** | ✅ Built locally from the official 4.0.18 DMG (Electron 45.2.1). Verified: app boots, `[boot] app started` + `Gateway is healthy at http://127.0.0.1:8001`, no VeloPack `not properly installed` error, native modules + sidecars verified |
 | any other release | ⚠️ Auto-built by GitHub Actions — **not tested**, see above |
 
 Keep this table current: whenever a new release has been tested on Linux, list it here.
@@ -71,11 +71,34 @@ shared state — Electron user data (`~/.config/MiniMax Design`) is shared by de
 The AppImage installs nothing; it runs from wherever you place the file and
 uses the same `~/.config/MiniMax Design` data directory.
 
+## Linux-specific fixes applied by this port
+
+Two upstream behaviours break a naive DMG→deb repack. Both are patched by the
+build scripts (and checked by `scripts/smoke-test.sh`, so they cannot regress):
+
+1. **VeloPack updater is disabled on Linux.** The app runs VeloPack at startup;
+   VeloPack's Linux locator only supports AppImage installs (it requires the exe
+   under `usr/bin/` plus `$APPIMAGE`), so a deb at `/opt` always fails with
+   `This application is not properly installed: Could not locate '/usr/bin/'`.
+   The port patches `isVelopackUpdaterRuntime` to return `false` on `linux`, so
+   the app uses its inert updater transport — the same "no self-update on Linux"
+   posture as open-design-to-linux. Updates come from this repo's releases.
+2. **The gateway's runtime modules must not be pruned.**
+   `resources/gateway/package.json` declares *no* dependencies, so any
+   `npm install` inside that directory prunes `ws`, `undici`, `semver` and
+   `detect-libc` — and the gateway (an ESM NestJS sidecar) then dies at boot with
+   `ERR_MODULE_NOT_FOUND: Cannot find package 'ws'`, taking the whole app down.
+   The port therefore installs the native packages (`better-sqlite3`, `sharp`,
+   `@napi-rs/canvas`, `@node-rs/xxhash`) in a scratch directory and copies only
+   those package dirs in, leaving the runtime modules untouched.
+
 ## Caveats (vs upstream mac/win builds)
 
 - **Auto-update is macOS/Windows-only.** MiniMax ships an in-app updater
   (Velopack, `updateBaseUrl` on the MiniMax CDN). The Linux build does not
-  self-update — watch this repo's releases and reinstall the new .deb.
+  self-update — watch this repo's releases and reinstall the new .deb. The web
+  fallback (`design.minimax.io`) still works, since the app falls back to a
+  manual-download prompt.
 - **Deep links** (`minimax-hub://`) work on the .deb out of the box (the
   desktop entry registers the scheme handler). The AppImage registers
   nothing itself — run once:

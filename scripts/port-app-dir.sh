@@ -117,6 +117,23 @@ if (pkg.optionalDependencies) delete pkg.optionalDependencies.fsevents;
 fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
 EOF
 
+echo "== Disabling VeloPack updater on Linux (VeloPack only supports AppImage installs) =="
+# VeloPack's Linux locator requires an AppImage layout (exe under usr/bin +
+# $APPIMAGE); a deb install to /opt can never be "properly installed" and
+# logging that error is noise. Same posture as open-design-to-linux: no
+# self-update on Linux, new versions come from this repo's releases.
+node - "$APP_DIR/out/main/index.js" <<'EOF'
+const fs = require('fs');
+const p = process.argv[2];
+let src = fs.readFileSync(p, 'utf8');
+const before = 'function isVelopackUpdaterRuntime(env=process.env){return env.HILO_UPDATE_BACKEND===VELOPACK_BACKEND}';
+const after = 'function isVelopackUpdaterRuntime(env=process.env){if(process.platform===`linux`)return!1;return env.HILO_UPDATE_BACKEND===VELOPACK_BACKEND}';
+if (!src.includes(before)) { console.error('Expected isVelopackUpdaterRuntime source not found — upstream code changed'); process.exit(1); }
+src = src.replace(before, after);
+fs.writeFileSync(p, src);
+console.log('patched isVelopackUpdaterRuntime for linux');
+EOF
+
 echo "== (native modules are installed separately by scripts/install-native-modules.sh)"
 echo "== (sidecars are installed separately by scripts/install-sidecars.sh)"
 
