@@ -137,6 +137,61 @@ Checked end-to-end against the 4.0.18 build — `npm run mcp:smoke` repeats it:
 | Read tools | `list_capabilities` → 4 modalities; `asset_center_search`, `memory` (list) work |
 | Write round-trip | `plan_write` created `.hilo/plan/<id>.json` in a project root and `plan_get_stage_status` read it back at revision 1 |
 
+### Registering it in Freebuff (on-disk, no GUI needed)
+
+Freebuff's own agent loads MCP servers from `mcp.json` in these directories,
+merged in this order (later wins):
+
+```
+{cwd}/.agents/mcp.json
+{cwd}/../.agents/mcp.json
+~/.agents/mcp.json        <- user-wide, applies to every project
+```
+
+So the machine-wide registration is `~/.agents/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "minimax-design": {
+      "type": "stdio",
+      "command": "/absolute/path/to/minimax-design-to-linux/scripts/minimax-design-mcp.sh",
+      "args": []
+    }
+  }
+}
+```
+
+The change is additive: merge that one entry into `mcpServers` and leave the
+other servers alone. `$VAR` references in `env` are expanded from the
+environment.
+
+**Verified through Freebuff itself**, not just a hand-written probe: the
+Freebuff CLI (`~/.config/manicode/freebuff`, run with `--trust-agents`) loaded
+this entry, spawned the launcher, connected over MCP, and a live
+`list_capabilities` tool call returned real data — `region: domestic`, 4
+modalities (image, video, audio.tts, audio.music).
+
+**Freebuff Desktop** uses a different, GUI-owned store: *Integrations → Custom
+MCP servers* writes `~/.freebuff/mcp.json`, which holds approval records
+(`configKey`, `launchHash`, `manifestHash`, `generation`, `allowedTools`).
+Those hashes gate tool execution — a server with null hashes is not callable —
+so do not hand-edit that file; add the server through the Integrations UI and
+let the app record the approval.
+
+### Reproducing the checks from a clean checkout
+
+```bash
+git clone https://github.com/seelvupledevelop/minimax-design-to-linux.git /tmp/fresh
+cd /tmp/fresh
+MINIMAX_DESIGN_HOME=/path/to/app npm run mcp:smoke   # app already running
+```
+
+`MINIMAX_DESIGN_HOME` must point at the built app (the `.deb` install dir or an
+unpacked build); the app payload is a build artifact and is not in git. With a
+cold-started app this passes `initialize`, `tools/list` (57), a live read call
+and the `plan_write` round-trip.
+
 What needs more than a running app:
 
 - **`canvas_*` and some project tools** need a **project open in the app** — the
