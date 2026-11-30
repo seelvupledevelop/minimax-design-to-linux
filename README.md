@@ -230,36 +230,38 @@ token** and validates with **Review tools**). The dialog states: "Runs on this
 computer. Every chat on your account can use its tools while Freebuff is open
 here."
 
-Either route ends in the same place: a row with the name, `This computer ·
-N tools · <command line>`, a checkbox to switch it on, and a trash button.
+If the server is already in `~/.agents/mcp.json` this dialog refuses:
+
+> A connector named "minimax-design" already exists.
+
+That is not an error to work around — the existing entry is the registration.
+Close the dialog and use the **Turn on** switch on its row instead.
 
 #### The one step that is user-only
 
-Copy-pasting the entry is not the last step; the app's own consent does the
-approval. Either click **Add** in the dialog above, or — if the entry is already
-in `~/.agents/mcp.json` — restart Desktop and click **Turn on** on the
-`minimax-design` row:
+Registering the entry is copy-paste; the app's own consent is what makes it
+callable. If the entry is in `~/.agents/mcp.json` (as above), enable it:
 
 1. Quit and reopen Freebuff Desktop (its server list is cached at startup, so a
    new `~/.agents` entry does not appear until then).
-2. **Integrations** → find `minimax-design` under "this computer".
-3. Click **Turn on**. Desktop spawns the launcher, enumerates the server's tools
-   and writes the approval record to `~/.freebuff/mcp.json` itself.
+2. **Integrations** → the `minimax-design` row under "this computer" — it shows
+   `OFF` and the launcher's command line.
+3. Click **Turn on**. Desktop spawns the launcher, enumerates its tools and
+   writes the approval record, after which the row reads
+   `This computer · 57 tools · <command line>` with a green **On**.
 
-That click is the app's approval boundary — it is what mints `launchHash`,
+That switch is the app's approval boundary: it is what mints `launchHash`,
 `manifestHash` and `allowedTools`, so it cannot be replaced by editing files,
-and no public IPC/HTTP route performs it (the orchestrator's `local-mcp` route
-is grant-guarded, and the CDP bridge's token is deleted from the environment on
-startup).
+and no route outside the renderer performs it (the orchestrator's `local-mcp`
+route is grant-guarded, and the CDP bridge's token is deleted from the
+environment on startup).
 
-**Status on this machine:** the entry is registered in `~/.agents/mcp.json`
-(all 7 pre-existing servers intact, backup beside the file), Desktop's
-Integrations page was observed listing that file's servers, the Custom MCP stdio
-form was reached and filled on screen, and the CLI path was verified end to end
-with a live tool call. **Not captured:** a `minimax-design` record in
-`~/.freebuff/mcp.json` and a Desktop-side tool call — the form's **Add** click
-returned the app to the chat view before it could be submitted, so that click is
-still outstanding.
+**Verified on this machine:** `~/.freebuff/mcp.json` gained a
+`minimax-design` record written by the app — `configKey: minimax-design`,
+`enabled: true`, `launchHash`/`manifestHash` minted by the app, 57 tools in
+`allowedTools` — with the `opendesign` record byte-identical to the pre-change
+backup and the diff adding exactly one key. Desktop then listed the server as
+on with its tools enumerated, and a cold restart re-read it from disk.
 
 ### Reproducing the checks from a clean checkout
 
