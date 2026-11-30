@@ -286,6 +286,70 @@ workspace-bound Gateway`, then `[hub] connected via stdio`. The launcher needs
 the app's gateway, so with MiniMax Design closed the MCP handshake never
 completes.
 
+### External agent over HTTP (the app's own bridge)
+
+The section above wraps the app's *internal* MCP server over stdio. The app also
+ships a second, separate server for outside agents: **Use via External Agent**
+in Settings. Turn on **Enable Local Connection** and it listens on loopback at
+`http://127.0.0.1:18810/mcp` as a streamable-HTTP MCP endpoint (no auth; the
+socket is bound to `127.0.0.1` and served by
+`resources/mcp-tools-v3/dist/external-main.js`).
+
+That toggle is persisted in
+`~/.config/MiniMax Hub Global/hub-config-global.json`:
+
+```json
+"externalAgent": { "enabled": true, "port": 18810, "allowedProjectPaths": [] }
+```
+
+`allowedProjectPaths: []` is the **All Projects** scope; list paths there to
+restrict the agent. Model scope has no allowlist — all models are visible.
+
+The app tells you to register it as an HTTP server named `minimax-design`:
+
+```json
+"minimax-design": { "type": "http", "url": "http://127.0.0.1:18810/mcp" }
+```
+
+Freebuff accepts `type` values `stdio`, `http` and `sse`; `http` entries take
+`url` plus optional `params` (query string) and `headers`. This is a different
+server from the stdio launcher, so **if you keep both, give them different
+names** — here the launcher entry is `minimax-design-stdio` and the HTTP one is
+`minimax-design`.
+
+Its surface is smaller and project-oriented: **28 tools** — `list_projects`,
+`open_project` / `create_project`, `capability_list` / `capability_get`,
+`execute` + `task_wait`, `deliver`, `composition_search` / `composition_get`,
+`resource_edit`, `document_write`, `voice_search`, … Start with
+`list_projects`, then `open_project`, then discover models and call `execute`.
+
+Probe it from any shell:
+
+```bash
+scripts/mcp-http-probe.sh                 # list_projects against :18810
+scripts/mcp-http-probe.sh http://127.0.0.1:18810/mcp capability_list
+```
+
+Observed on this machine (app running, local connection on, no projects yet):
+
+```
+session = 090dbe5a-ba2b-4dd6-aacb-8014791b84ea
+server  = {'name': 'minimax-design', 'version': '1.0.0'}
+tools   = 28
+has tool = True
+isError = False
+{ "projects": [] }
+```
+
+The same call through the Freebuff engine (`--trust-agents`, with the HTTP entry
+in `~/.agents/mcp.json`) answered `Minimax-Design → List Projects` with
+`{"projects":[]}`. Raw protocol notes: `initialize` returns the session id in
+the `mcp-session-id` response header and every later request must send it back;
+responses are `text/event-stream`, so read the `data:` lines. Freebuff Desktop
+loads `~/.agents/mcp.json` at startup and wants each new entry switched on, so a
+new HTTP entry becomes callable there after a restart and **Turn on** — the CLI
+with `--trust-agents` needs neither.
+
 ### Freebuff Desktop: same file, plus a per-server switch
 
 Desktop reads the same `~/.agents/mcp.json`. Its **Integrations** page lists
