@@ -92,6 +92,53 @@ build scripts (and checked by `scripts/smoke-test.sh`, so they cannot regress):
    `@napi-rs/canvas`, `@node-rs/xxhash`) in a scratch directory and copies only
    those package dirs in, leaving the runtime modules untouched.
 
+## Sign-in on Linux (browser deeplink)
+
+Signing in happens in the browser, and the browser hand-off is the part that
+breaks on a repackaged build. The flow is:
+
+1. The app's **Log in** button opens `design.minimax.io/login?device_id=…&login_attempt_id=…`
+   in the system browser (on Linux the in-app login window is Windows/macOS-dev only).
+2. After signing in — or immediately, if that browser is already signed in to
+   `design.minimax.io` — the page navigates to
+   `minimax-hub://auth-callback?accessToken=…&login_attempt_id=…`.
+3. The OS launches the app with that URL; the running instance receives it
+   (`second-instance deeplink` / `Received:` in `logs/deeplink-*.log`), validates
+   the token (`[IPC:auth] validateToken result=valid hasUser=true`) and pushes it
+   to the gateway (`POST /api/auth/token`).
+
+Step 3 needs a desktop entry that claims `x-scheme-handler/minimax-hub`. The
+**.deb** ships one; **AppImage and unpacked builds do not**, and without it the
+app logs `setAsDefaultProtocolClient returned false … Login via browser deeplink
+will NOT work` while Chrome shows *No Apps available*. Install it with:
+
+```bash
+bash scripts/install-deep-link.sh   # writes ~/.local/share/applications/minimax-design.desktop
+```
+
+The entry lives in `~/.local/share/applications` and is set through
+`~/.local/share/applications/mimeapps.list`, so it survives app restarts and
+reboots; re-run the script only if the app directory moves. Verify with
+`gio mime x-scheme-handler/minimax-hub`, which is what browsers consult.
+
+Two log lines that look alarming but are normal on a working login:
+
+- `No handler for action: auth-callback` — the callback is not routed through the
+  main-process action registry; it is delivered to the renderer over IPC, which is
+  where the token is consumed. It appears on a *successful* login too.
+- `Executable path contains spaces` — a Windows-only warning.
+
+The login attempt has to be started by the app: a callback whose
+`login_attempt_id` no longer matches the app's live attempt is treated as stale,
+so reusing an older login tab does not complete sign-in — click **Log in** again
+for a fresh attempt.
+
+Tokens are persisted encrypted (`v2enc:` = AES-256-GCM) in
+`~/.config/MiniMax Hub Global/hub-config-global.json` together with `user`
+(`userID`, `userName`, `avatar`), and are re-read on the next launch
+(`[config] userToken resolved: present (N chars)`), so a restart does not ask for
+sign-in again.
+
 ## MCP integration (nothing to patch — the app ships it)
 
 The app already bundles an MCP server. Any MCP client — Freebuff, Claude
