@@ -219,6 +219,73 @@ this entry, spawned the launcher, connected over MCP, and a live
 `list_capabilities` tool call returned real data — `region: domestic`, 4
 modalities (image, video, audio.tts, audio.music).
 
+#### Driving the Freebuff CLI itself (0.2.38)
+
+`freebuff --help` lists the entire 0.2.38 surface: `-v/--version`,
+`--continue [conversation-id]`, `--cwd <directory>`, `--trust-agents`,
+`-h/--help`, and the only positional `command`s `login` / `doctor`. There is
+**no** `--print`, `--exec` or other headless flag, and a positional prompt is
+rejected.
+
+Piping stdin does not substitute for one. With a non-TTY stdin the CLI skips
+untrusted config entirely — "Not loading agents or mcp.json from …: it has not
+been trusted and this is not an interactive terminal" — so no tools load and no
+reply is produced. (`/mcp` is not a command in this build either; it answers
+`Command not found: "/mcp"`. Discovery is proven by an actual tool call, not by
+a listing screen.) The engine is therefore driven the way a human drives it:
+
+```bash
+~/.config/manicode/freebuff --trust-agents --cwd "$PWD"
+# at the prompt, type:
+#   call the minimax-design list_capabilities tool with modality image
+```
+
+Observed there: `Minimax-Design → List Capabilities` followed by the gateway's
+live JSON (`"ok":true,"region":"domestic"`, the model ids and vendor
+entries). In that TUI `/model` switches model, `?` shows help, `←` recalls
+history, `Ctrl+C` exits.
+
+Prerequisites actually required, all observed: the MiniMax Design app running
+with its gateway healthy on `http://127.0.0.1:8001` (`/api/health/live` →
+`{"status":"ok"}`), a `--cwd` that exists (the engine's working directory for
+the agent), and a signed-in session for the app-side tools. The launcher itself
+resolves the app from its own repo path, so it works when invoked from any
+directory — the probes below were run from `/tmp`. `list_capabilities` is free
+and read-only: no credits were spent proving any of this.
+
+#### The launcher from a plain shell
+
+No Freebuff and no TUI involved: a raw JSON-RPC exchange over the launcher's
+stdio proves the handshake and the tool list.
+
+```bash
+LAUNCHER="/absolute/path/to/minimax-design-to-linux/scripts/minimax-design-mcp.sh"
+printf '%s\n%s\n%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"shell-probe","version":"1.0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+  | timeout 40 "$LAUNCHER"
+```
+
+Expect `"serverInfo":{"name":"hub","version":"1.0.0"}`, protocol
+`2024-11-05`, and a `tools` array of **57** entries including
+`list_capabilities`. Swap the third line for a call to get data back:
+
+```bash
+printf '%s\n%s\n%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"shell-probe","version":"1.0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_capabilities","arguments":{"modality":"image"}}}' \
+  | timeout 40 "$LAUNCHER"
+```
+
+That returns the same live manifest the TUI and Desktop get (about 30 KB of
+JSON for `modality: image`). Two stderr lines are expected noise, not failure:
+`GET /api/internal/document/cache-context HTTP 503 … Document cache requires a
+workspace-bound Gateway`, then `[hub] connected via stdio`. The launcher needs
+the app's gateway, so with MiniMax Design closed the MCP handshake never
+completes.
+
 ### Freebuff Desktop: same file, plus a per-server switch
 
 Desktop reads the same `~/.agents/mcp.json`. Its **Integrations** page lists
@@ -317,6 +384,9 @@ git clone https://github.com/seelvupledevelop/minimax-design-to-linux.git /tmp/f
 cd /tmp/fresh
 MINIMAX_DESIGN_HOME=/path/to/app npm run mcp:smoke   # app already running
 ```
+
+The smoke script is the same probe as above plus a live read and the
+`plan_write` round-trip; it exits non-zero on the first failed assertion.
 
 `MINIMAX_DESIGN_HOME` must point at the built app (the `.deb` install dir or an
 unpacked build); the app payload is a build artifact and is not in git. With a
