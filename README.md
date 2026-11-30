@@ -172,12 +172,58 @@ this entry, spawned the launcher, connected over MCP, and a live
 `list_capabilities` tool call returned real data — `region: domestic`, 4
 modalities (image, video, audio.tts, audio.music).
 
-**Freebuff Desktop** uses a different, GUI-owned store: *Integrations → Custom
-MCP servers* writes `~/.freebuff/mcp.json`, which holds approval records
-(`configKey`, `launchHash`, `manifestHash`, `generation`, `allowedTools`).
-Those hashes gate tool execution — a server with null hashes is not callable —
-so do not hand-edit that file; add the server through the Integrations UI and
-let the app record the approval.
+### Freebuff Desktop: same file, plus a per-server switch
+
+Desktop reads the same `~/.agents/mcp.json`. Its **Integrations** page lists
+those servers under "this computer", each row showing the name, `N tools` once
+it has connected, and the command line — e.g. the `~/.agents`-only entries
+(`filmcraft`, `anicraft`, `lightcraft`, `davinci-resolve`, `photocraft`,
+`inkscape_mcp`) appear there even though they are in no other file. Two caveats
+observed on this machine:
+
+- **The list is loaded when the app starts.** A server added to `~/.agents`
+  while Desktop is running does not appear until Desktop is restarted.
+- **Each server needs its switch turned on.** Rows show `Turn on` until enabled;
+  enabling is what makes Desktop record the approval.
+
+Approvals live in `~/.freebuff/mcp.json`, one record per server:
+
+```json
+"<sha256 of the launch config>": {
+  "configKey": "<server name, e.g. opendesign>",
+  "enabled": true,
+  "launchHash": "sha256:…",
+  "manifestHash": "sha256:…",
+  "generation": 3,
+  "allowedTools": ["…"],
+  "approvedManifest": [{ "name": "…", "description": "…", "inputSchema": {…} }],
+  "credentialBindings": {}
+}
+```
+
+Those hashes gate execution (a record with null hashes is not callable), and the
+app writes them only after its own consent flow. **Do not hand-write this file**
+— it is not the registration source, only the approval result.
+
+#### The one step that is user-only
+
+Adding the entry is copy-paste; switching it on is not. Enable it in Desktop:
+
+1. Quit and reopen Freebuff Desktop (its server list is cached at startup).
+2. **Integrations** (left sidebar) → find `minimax-design` under "this computer".
+3. Click **Turn on**. Desktop connects, lists the server's tools, and writes the
+   approval record to `~/.freebuff/mcp.json` itself.
+
+That click is the app's approval boundary — it is what mints `launchHash`,
+`manifestHash` and `allowedTools`, so it cannot be replaced by editing files.
+
+**Status on this machine:** the entry is registered in `~/.agents/mcp.json`
+(all 7 pre-existing servers intact, backup beside the file), Desktop's
+Integrations page was observed listing that file's servers, and the CLI path was
+verified end to end with a live tool call. The Desktop row and a Desktop-side
+tool call were **not** captured: the list only refreshes on app restart, and the
+restart plus the switch-on click were left to the user rather than performed
+against a machine that was in active use.
 
 ### Reproducing the checks from a clean checkout
 
