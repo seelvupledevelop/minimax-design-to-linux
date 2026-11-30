@@ -341,9 +341,16 @@ isError = False
 { "projects": [] }
 ```
 
+`capability_list` needs a project open: on a fresh app it answers *"No project
+is open in this session. Call list_projects, then open_project with one of its
+projectIds, then retry."* — so `list_projects` is the connection test (it is the
+one the app's own setup text asks for), and the model list follows after
+`open_project`.
+
 The same call through the Freebuff engine (`--trust-agents`, with the HTTP entry
 in `~/.agents/mcp.json`) answered `Minimax-Design → List Projects` with
-`{"projects":[]}`. Raw protocol notes: `initialize` returns the session id in
+`{"projects":[]}`. The bridge starts and stops with the app: it came back on
+`:18810` by itself after a restart because `externalAgent.enabled` is persisted. Raw protocol notes: `initialize` returns the session id in
 the `mcp-session-id` response header and every later request must send it back;
 responses are `text/event-stream`, so read the `data:` lines. Freebuff Desktop
 loads `~/.agents/mcp.json` at startup and wants each new entry switched on, so a
