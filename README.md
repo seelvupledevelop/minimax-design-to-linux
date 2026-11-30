@@ -205,25 +205,61 @@ Those hashes gate execution (a record with null hashes is not callable), and the
 app writes them only after its own consent flow. **Do not hand-write this file**
 — it is not the registration source, only the approval result.
 
+#### What the Desktop UI actually asks for
+
+*Integrations* (the grid icon in the left rail) → **Custom MCP** (top right)
+opens a dialog with two tabs, **Remote URL** and **This computer**. The stdio
+tab asks for exactly three things:
+
+| Field | What goes in it |
+| --- | --- |
+| **Name** | `minimax-design` — this becomes the record's `configKey` |
+| command line (unlabelled box, placeholder `npx -y @modelcontextprotocol/server-filesystem ~/Documents`) | one line: the command **plus its arguments**, quoted if the path has spaces |
+| **Environment variables (optional)** | leave empty for this server |
+
+So the command line is a single field, not separate command/args boxes — unlike
+`~/.agents/mcp.json`, which splits them:
+
+```
+"/absolute/path/to/minimax-design-to-linux/scripts/minimax-design-mcp.sh"
+```
+
+Keep the double quotes: the checkout path contains spaces. Footer buttons are
+**Cancel** and **Add** (the Remote URL tab instead asks for **URL** and **Bearer
+token** and validates with **Review tools**). The dialog states: "Runs on this
+computer. Every chat on your account can use its tools while Freebuff is open
+here."
+
+Either route ends in the same place: a row with the name, `This computer ·
+N tools · <command line>`, a checkbox to switch it on, and a trash button.
+
 #### The one step that is user-only
 
-Adding the entry is copy-paste; switching it on is not. Enable it in Desktop:
+Copy-pasting the entry is not the last step; the app's own consent does the
+approval. Either click **Add** in the dialog above, or — if the entry is already
+in `~/.agents/mcp.json` — restart Desktop and click **Turn on** on the
+`minimax-design` row:
 
-1. Quit and reopen Freebuff Desktop (its server list is cached at startup).
-2. **Integrations** (left sidebar) → find `minimax-design` under "this computer".
-3. Click **Turn on**. Desktop connects, lists the server's tools, and writes the
-   approval record to `~/.freebuff/mcp.json` itself.
+1. Quit and reopen Freebuff Desktop (its server list is cached at startup, so a
+   new `~/.agents` entry does not appear until then).
+2. **Integrations** → find `minimax-design` under "this computer".
+3. Click **Turn on**. Desktop spawns the launcher, enumerates the server's tools
+   and writes the approval record to `~/.freebuff/mcp.json` itself.
 
 That click is the app's approval boundary — it is what mints `launchHash`,
-`manifestHash` and `allowedTools`, so it cannot be replaced by editing files.
+`manifestHash` and `allowedTools`, so it cannot be replaced by editing files,
+and no public IPC/HTTP route performs it (the orchestrator's `local-mcp` route
+is grant-guarded, and the CDP bridge's token is deleted from the environment on
+startup).
 
 **Status on this machine:** the entry is registered in `~/.agents/mcp.json`
 (all 7 pre-existing servers intact, backup beside the file), Desktop's
-Integrations page was observed listing that file's servers, and the CLI path was
-verified end to end with a live tool call. The Desktop row and a Desktop-side
-tool call were **not** captured: the list only refreshes on app restart, and the
-restart plus the switch-on click were left to the user rather than performed
-against a machine that was in active use.
+Integrations page was observed listing that file's servers, the Custom MCP stdio
+form was reached and filled on screen, and the CLI path was verified end to end
+with a live tool call. **Not captured:** a `minimax-design` record in
+`~/.freebuff/mcp.json` and a Desktop-side tool call — the form's **Add** click
+returned the app to the chat view before it could be submitted, so that click is
+still outstanding.
 
 ### Reproducing the checks from a clean checkout
 
