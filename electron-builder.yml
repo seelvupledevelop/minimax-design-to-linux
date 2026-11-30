@@ -1,0 +1,41 @@
+appId: com.minimax.hub.global
+productName: MiniMax Design
+
+# Upstream ships Resources/app.asar packed; we unpack it to app/ (asar: false)
+# so native .node modules keep working without smart-unpack surprises,
+# same scheme as open-design-to-linux.
+asar: false
+
+directories:
+  app: app
+  output: packages
+
+# Extra resource dirs the main process resolves via process.resourcesPath
+# (opencode runtime, gateway, ffmpeg, agent-profiles, plugins, templates).
+# Staged by scripts/port-app-dir.sh into the Linux Resources root.
+extraResources:
+  - from: resources-extra
+    to: .
+    filter:
+      - "**/*"
+
+files:
+  - "**/*"
+
+linux:
+  category: Graphics
+  icon: packaging/icon.png
+  artifactName: MiniMax-Design-${version}-${arch}.${ext}
+  # Sign-in/deep links return from the browser as minimax-hub:// URLs
+  # (CFBundleURLSchemes in upstream Info.plist). electron-builder drops
+  # MimeType from snippets — set it here so the deb ships a working handler.
+  mimeTypes:
+    - x-scheme-handler/minimax-hub
+  target:
+    - target: deb
+      arch: x64
+    - target: AppImage
+      arch: x64
+
+deb:
+  artifactName: minimax-design_${version}_amd64.${ext}

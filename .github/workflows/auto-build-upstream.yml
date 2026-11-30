@@ -1,0 +1,160 @@
+name: Auto-build upstream release
+
+# MiniMax Design ships macOS DMGs via its CDN (not GitHub releases):
+#   https://file.cdn.minimax.io/public/minimax-hub/release/overseas/MiniMax%20Design-<version>-x64.dmg
+# This workflow builds Linux deb + AppImage from a given version. Set the
+# VERSION input when a new upstream DMG appears, or rely on the scheduled
+# probe: if the CDN HEAD for the version in the schedule variable succeeds
+# and no matching Linux release exists here yet, it builds.
+# Same scheme as open-design-to-linux / factory-desktop-linux pipelines.
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'MiniMax Design version to build (e.g. 4.0.18). Leave empty to probe.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-build-upstream
+  cancel-in-progress: false
+
+jobs:
+  check-and-build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      CDN_BASE: https://file.cdn.minimax.io/public/minimax-hub/release/overseas
+    steps:
+      - name: Check upstream version and gate on existing release
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION:-}"
+          if [ -z "$VERSION" ]; then
+            echo "No version input — probe CDN for the scheduled check." >&2
+            # MiniMax publishes no public version manifest; the schedule acts
+            # as a placeholder probe. Set a version in the dispatch input
+            # (Actions tab) to build a new release. If you fork this repo,
+            # track the newest version in VERSION_PROBE below.
+            VERSION="${VERSION_PROBE:-}"
+          fi
+          if [ -z "$VERSION" ]; then
+            echo "No version supplied and no VERSION_PROBE configured — nothing to build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          DMG_URL="${CDN_BASE}/MiniMax%20Design-${VERSION}-x64.dmg"
+          if ! curl -sfIL "$DMG_URL" >/dev/null; then
+            echo "Upstream $VERSION DMG not found at $DMG_URL — skipping." >&2
+            exit 1
+          fi
+          echo "Upstream version: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "linux-v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release linux-v$VERSION already exists here. Skipping build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New version $VERSION — will build."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.gate.outputs.should_build == 'true'
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        if: steps.gate.outputs.should_build == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install system dependencies
+        if: steps.gate.outputs.should_build == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev xz-utils python3 make g++ libfuse2
+          # Official 7-Zip binary (>=21 required for Apple DMGs; 26.01 handles
+          # APFS DMGs). Use the ip7z GitHub mirror.
+          curl -sfL "https://github.com/ip7z/7zip/releases/download/26.01/7z2601-linux-x64.tar.xz" -o /tmp/7z.tar.xz
+          mkdir -p /tmp/7zip && tar xf /tmp/7z.tar.xz -C /tmp/7zip
+          sudo install -m755 /tmp/7zip/7zz /usr/local/bin/7zz
+          sudo ln -sf /usr/local/bin/7zz /usr/local/bin/7z
+          7z 2>&1 | head -2
+
+      - name: Install builder dependencies
+        if: steps.gate.outputs.should_build == 'true'
+        run: npm ci
+
+      - name: Port DMG app to Linux
+        if: steps.gate.outputs.should_build == 'true'
+        run: bash scripts/port-app-dir.sh "${{ steps.gate.outputs.version }}"
+
+      - name: Install Electron runtime
+        if: steps.gate.outputs.should_build == 'true'
+        run: |
+          EV=$(cat work/electron-version.txt)
+          echo "Electron runtime: $EV"
+          npm install --no-save --no-audit --no-fund "electron@$EV"
+
+      - name: Install native modules
+        if: steps.gate.outputs.should_build == 'true'
+        run: bash scripts/install-native-modules.sh
+
+      - name: Install Linux sidecars (opencode, ripgrep, ffmpeg)
+        if: steps.gate.outputs.should_build == 'true'
+        run: bash scripts/install-sidecars.sh "${{ steps.gate.outputs.version }}"
+
+      - name: Smoke test native modules + sidecars
+        if: steps.gate.outputs.should_build == 'true'
+        run: bash scripts/smoke-test.sh
+
+      - name: Build deb + AppImage
+        if: steps.gate.outputs.should_build == 'true'
+        run: npx electron-builder --x64 --publish never
+
+      - name: Generate checksums
+        if: steps.gate.outputs.should_build == 'true'
+        working-directory: packages
+        run: |
+          sha256sum minimax-design_*_amd64.deb MiniMax-Design-*-x86_64.AppImage > "checksums-${{ steps.gate.outputs.version }}.txt"
+          cat "checksums-${{ steps.gate.outputs.version }}.txt"
+
+      - name: Publish release
+        if: steps.gate.outputs.should_build == 'true'
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          TAG="linux-v$VERSION"
+          NOTES="Auto-built from the official MiniMax Design $VERSION macOS DMG (MiniMax CDN, [upstream download](https://www.minimax.io)). Re-packaged for Linux with the bundled Electron runtime and linux-x64 native modules (better-sqlite3, sharp, canvas, xxhash, node-screenshots) plus Linux sidecars (opencode, ripgrep, ffmpeg).
+
+          **Install (Debian/Ubuntu/Mint):**
+          \`\`\`bash
+          sudo apt install ./minimax-design_${VERSION}_amd64.deb
+          \`\`\`
+
+          **AppImage:**
+          \`\`\`bash
+          chmod +x MiniMax-Design-${VERSION}-x86_64.AppImage && ./MiniMax-Design-${VERSION}-x86_64.AppImage
+          \`\`\`
+
+          Built by this repo's GitHub Actions. MiniMax Design is (c) MiniMax. Not affiliated with upstream; report Linux-port issues here, upstream issues upstream."
+
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "MiniMax Design $VERSION (Linux) — deb + AppImage" \
+            --notes "$NOTES" \
+            --latest \
+            minimax-design_*_amd64.deb MiniMax-Design-*-x86_64.AppImage "checksums-$VERSION.txt"

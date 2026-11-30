@@ -1,0 +1,10 @@
+# Build output (generated from the official DMG, never committed)
+work/
+app/
+resources-extra/
+packages/
+node_modules/
+
+# Local tooling clutter
+.DS_Store
+*.log

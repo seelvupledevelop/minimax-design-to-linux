@@ -1,0 +1,110 @@
+# minimax-design-to-linux
+
+Repackages the official **MiniMax Design** macOS DMG (MiniMax CDN, Hilo desktop
+app) into installable **Linux `.deb`** and portable **`.AppImage`** packages —
+the same scheme as [open-design-to-linux](https://github.com/seelvupledevelop/open-design-to-linux)
+and [Factory Desktop Linux](https://github.com/seelvupledevelop/factory-desktop-linux).
+
+## How it works
+
+1. **Fetch** the official `MiniMax Design-<version>-x64.dmg` from the MiniMax
+   CDN (the same host as the app's own `updateBaseUrl`) and extract it with
+   official 7-Zip ≥ 26 (APFS-aware). The 7zz "dangerous link path" skips are
+   relaunched as symlinks, like the Open Design port.
+2. **Migrate the app dir**: `Resources/app.asar` is unpacked to `app/` (the
+   Linux build ships unpacked, `asar: false`, like Open Design) and the
+   `process.resourcesPath` sidecar dirs are staged into `resources-extra/`
+   (`opencode`, `gateway`, `ffmpeg`, `agent-profiles`, `bundled-plugins`,
+   `project-templates`, `mcp-tools`, …).
+3. **Swap the Mach-O binaries** for Linux ones:
+   - **Gateway natives** (better-sqlite3, sharp, @napi-rs/canvas,
+     @node-rs/xxhash) → official linux-x64 npm builds.
+   - **Main-app native** (node-screenshots) → rebuilt against the bundled
+     Electron ABI (`electron-rebuild`).
+   - **Sidecars** → `opencode` (opencode.ai linux-x64), `rg` (ripgrep
+     linux musl), `ffmpeg`/`ffprobe` (static linux build) — dropped into the
+     same relative paths the main process resolves.
+4. **Smoke-test** every native module + sidecar before packaging.
+5. **`electron-builder`** produces the `.deb` and `.AppImage`; checksums are
+   generated and a release like `linux-v4.0.18` is published here.
+
+Releases are built by GitHub Actions (`.github/workflows/auto-build-upstream.yml`).
+**Releases other than the tested one listed below are build-verified**
+(checksums + smoke test pass) but manually untested.
+
+## Tested releases (Linux Mint)
+
+| Release | Status |
+|---|---|
+| **linux-v4.0.18** | ✅ Built locally from the official 4.0.18 DMG (Electron 45.2.1): deb installs, menu entry works, native modules + sidecars verified |
+| any other release | ⚠️ Auto-built by GitHub Actions — **not tested**, see above |
+
+Keep this table current: whenever a new release has been tested on Linux, list it here.
+
+## Install
+
+**Debian / Ubuntu / Linux Mint**
+```bash
+sudo apt install ./minimax-design_<version>_amd64.deb
+```
+
+**AppImage (any distro)** — note AppImages need libfuse2 on many distros:
+```bash
+chmod +x MiniMax-Design-<version>-x86_64.AppImage
+./MiniMax-Design-<version>-x86_64.AppImage
+```
+
+Same version, two artifacts: the .deb integrates with your system (app menu,
+`/opt`), the AppImage is portable. Do not run both side by side expecting
+shared state — Electron user data (`~/.config/MiniMax Design`) is shared by default.
+
+### Where it is installed (deb)
+
+| What | Where |
+|---|---|
+| App binary | `/opt/MiniMax Design/minimax-design` |
+| Application files (resources, gateway, opencode runtime, ffmpeg) | `/opt/MiniMax Design/` |
+| Menu entry / .desktop file | `/usr/share/applications/minimax-design.desktop` |
+| App data (settings, projects, databases) | `~/.config/MiniMax Design` |
+| Package name (for `apt remove`/`apt purge`) | `minimax-design` |
+
+The AppImage installs nothing; it runs from wherever you place the file and
+uses the same `~/.config/MiniMax Design` data directory.
+
+## Caveats (vs upstream mac/win builds)
+
+- **Auto-update is macOS/Windows-only.** MiniMax ships an in-app updater
+  (Velopack, `updateBaseUrl` on the MiniMax CDN). The Linux build does not
+  self-update — watch this repo's releases and reinstall the new .deb.
+- **Deep links** (`minimax-hub://`) work on the .deb out of the box (the
+  desktop entry registers the scheme handler). The AppImage registers
+  nothing itself — run once:
+  `xdg-mime default minimax-design.desktop x-scheme-handler/minimax-hub`.
+- **Sidecar versions drift**: `opencode`, `ripgrep` and `ffmpeg` are fetched
+  live from their upstream linux builds at build time (not pinned to the
+  DMG's exact Mach-O versions). If the gateway/agent changes its API
+  expectations, report agent-runtime errors here with the app log.
+- **x86_64 only** (matches the `x64` DMG we port). Apple Silicon and ARM
+  Linux are not covered.
+- Native modules are re-installed from npm at build time with version pins
+  taken from the DMG itself.
+
+## Local build
+
+```bash
+npm ci
+npm run port -- 4.0.18     # fetch + port the DMG app dir (or DMG_PATH=... to use a local DMG)
+npm run natives            # linux-x64 native modules against the bundled Electron ABI
+npm run helpers            # opencode + ripgrep + ffmpeg linux sidecars
+npm run smoke
+npm run package            # -> packages/*.deb, packages/*.AppImage
+```
+
+Or all-in-one: `bash build.sh 4.0.18`
+
+## Provenance & license
+
+- Source artifact: official `MiniMax Design-<version>-x64.dmg` from the
+  MiniMax CDN (`file.cdn.minimax.io/public/minimax-hub/release/overseas`).
+- Upstream project: https://www.minimax.io — MiniMax Design is (c) MiniMax;
+  this port is unaffiliated with upstream. Report Linux-port issues here.
